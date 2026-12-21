@@ -39,6 +39,8 @@ import type {
 	HealthHistory,
 	HubUpdate,
 	InstalledServices,
+	LANDevice,
+	SetLANDevice,
 	Me,
 	NewAPIToken,
 	NewAPITokenResult,
@@ -610,4 +612,18 @@ export function deleteChannel(id: number): Promise<void> {
  */
 export function testChannel(id: number): Promise<ChannelDelivery> {
 	return mutate('POST', `${channelPath(id)}/test`);
+}
+
+export function getLANDevices(): Promise<LANDevice[]> {
+	return request('GET', 'lan-devices');
+}
+
+export function saveLANDevice(id: string | undefined, body: SetLANDevice): Promise<LANDevice> {
+	return id
+		? mutate('PUT', 'lan-devices/' + encodeURIComponent(id), body)
+		: mutate('POST', 'lan-devices', body);
+}
+
+export function removeLANDevice(id: string): Promise<void> {
+	return mutate('DELETE', 'lan-devices/' + encodeURIComponent(id));
 }

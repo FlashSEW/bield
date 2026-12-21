@@ -171,6 +171,12 @@ func (h *handler) routes(rt *router) {
 	rt.read("GET /api/stream", viewers, h.stream)
 	rt.read("GET /api/snapshot", viewers, h.snapshot)
 
+	// LAN registrations are private to administrators using their own identity.
+	rt.forAdminsInPerson("GET /api/lan-devices", h.listLANDevices)
+	rt.forAdminsInPerson("POST /api/lan-devices", h.saveLANDevice)
+	rt.forAdminsInPerson("PUT /api/lan-devices/{id}", h.saveLANDevice)
+	rt.forAdminsInPerson("DELETE /api/lan-devices/{id}", h.deleteLANDevice)
+
 	rt.read("GET /api/devices/{id}/history", viewers, h.deviceHistory)
 	rt.read("GET /api/devices/{id}/usage", viewers, h.deviceUsage)
 	rt.read("GET /api/devices/{id}/usage/history", viewers, h.usageHistory)
