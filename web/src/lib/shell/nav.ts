@@ -10,6 +10,7 @@ import Cpu from '@lucide/svelte/icons/cpu';
 import Folder from '@lucide/svelte/icons/folder';
 import MessagesSquare from '@lucide/svelte/icons/messages-square';
 import Monitor from '@lucide/svelte/icons/monitor';
+import Network from '@lucide/svelte/icons/network';
 import Route from '@lucide/svelte/icons/route';
 import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
 import SquareTerminal from '@lucide/svelte/icons/square-terminal';
@@ -20,6 +21,7 @@ export interface NavItem {
 	href:
 		| '/'
 		| '/devices'
+		| '/lan-devices'
 		| '/alerts'
 		| '/checks'
 		| '/threads'
@@ -46,6 +48,7 @@ export const nav: NavSection[] = [
 		items: [
 			{ href: '/', label: 'Overview', icon: Route },
 			{ href: '/devices', label: 'Devices', icon: Monitor },
+			{ href: '/lan-devices', label: 'LAN Devices', icon: Network, adminOnly: true },
 			{ href: '/alerts', label: 'Alerts', icon: Bell },
 			{ href: '/checks', label: 'Checks', icon: CircleCheck },
 			{ href: '/threads', label: 'Threads', icon: MessagesSquare },
@@ -76,9 +79,12 @@ export function navFor(admin: boolean): NavSection[] {
 		.filter((s) => s.items.length > 0);
 }
 
-/** The pages a caller sees in the order of the sidebar, for `g` and a number. */
+/** Keep the existing single-digit shortcuts when adding LAN Devices to the sidebar. */
 export function pagesFor(admin: boolean): NavItem[] {
-	return navFor(admin).flatMap((s) => s.items);
+	return navFor(admin)
+		.flatMap((s) => s.items)
+		.filter((item) => item.href !== '/lan-devices')
+		.slice(0, 9);
 }
 
 /** The sidebar item a route belongs to, such as Devices for /devices/[id]. */

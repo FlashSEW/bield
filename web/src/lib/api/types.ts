@@ -4874,3 +4874,22 @@ export interface InferenceModel {
   requests1h: number /* int */;
   errors1h: number /* int */;
 }
+/**
+ * LANDevice is a manual registration with no Tailscale identity or health status.
+ */
+export interface LANDevice {
+  id: string;
+  name: string;
+  address: string;
+  kind: DeviceKind;
+  createdAt: string /* RFC 3339 */;
+  updatedAt: string /* RFC 3339 */;
+}
+/**
+ * SetLANDevice replaces the editable fields. An omitted kind defaults to other.
+ */
+export interface SetLANDevice {
+  name: string;
+  address: string;
+  kind?: DeviceKind;
+}

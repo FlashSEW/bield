@@ -81,6 +81,7 @@ Bield opens a setup page the first time, which walks through the same steps. The
 | --- | --- |
 | Overview | The tailnet at a glance: a map, the health score, open alerts, every machine |
 | Devices | Every machine, with its metrics, history, connection and notes. **Agents** installs and removes agents |
+| [LAN Devices](docs/pages.md#lan-devices) | Admins can register, edit and remove devices by private IPv4 address, including machines without Tailscale |
 | Alerts | What's wrong now: acknowledge, snooze and add notes. Resolved alerts too |
 | Checks | Website, port and DNS checks, plus pings, and the health score they make |
 | Docker | Containers, volumes, images and networks of a machine, and their logs and stats |

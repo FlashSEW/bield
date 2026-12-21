@@ -1,6 +1,6 @@
 # A tour of Bield
 
-The sidebar has ten pages, in this order. Press `g` and then a number to jump to one, `Ctrl+K` (`⌘K` on a Mac) to search pages, devices and actions, and `?` for every shortcut. Admins see all ten. Viewers don't see Terminal, Files or Settings, and [some fields are left out](#what-viewers-see) of the others.
+The sidebar groups pages by task. Press `g` and then a number to jump to one, `Ctrl+K` (`⌘K` on a Mac) to search pages, devices and actions, and `?` for every shortcut. Admins see every page. Viewers don't see LAN Devices, Terminal, Files or Settings, and [some fields are left out](#what-viewers-see) of the others.
 
 You can look at all of this without installing anything: `bield serve --demo` runs a made-up tailnet ([Demo mode](demo.md)).
 
@@ -34,6 +34,20 @@ A machine's page has:
 - Your note on it, the **System** details the agent reports, and the cards for [SSH access](ssh.md), [VS Code](vscode.md) and the agent.
 
 **Edit** changes the machine's name, its type, its thresholds and its notes. See [per-device thresholds](settings.md#per-device-thresholds).
+
+## LAN Devices
+
+Admins can keep a separate inventory of devices without Tailscale, including devices behind a subnet router. Open **LAN Devices** and choose **Add device**.
+
+1. Enter a name of up to 100 characters. Names can repeat, so check the address before editing or removing a device.
+2. Enter one private IPv4 address (RFC 1918). Each address can appear only once, even across different sites. Bield rejects hostnames, ports and subnet prefixes.
+3. Choose a device type or leave **Other** selected, then choose **Add device**. The type is only a label.
+
+Use **Edit** to update an entry. **Remove** asks for confirmation and deletes only the registration. Bield keeps entries across restarts, except in [demo mode](demo.md).
+
+Registration doesn't check a route, contact the device or add it to monitoring. It grants no Tailscale identity, SSH access or agent credentials. LAN devices stay out of the native **Devices** list and health score.
+
+Only admins signed in through their own identity can open the inventory. API tokens can't read or change it. Viewers can see when someone registered, edited or removed a LAN device in **Activity** under **Devices**. Those events omit the device name, address and ID.
 
 ## Alerts
 

@@ -3465,3 +3465,20 @@ type InferenceModel struct {
 	Requests1h int `json:"requests1h"`
 	Errors1h   int `json:"errors1h"`
 }
+
+// LANDevice is a manual registration with no Tailscale identity or health status.
+type LANDevice struct {
+	ID        string     `json:"id"`
+	Name      string     `json:"name"`
+	Address   string     `json:"address"`
+	Kind      DeviceKind `json:"kind"`
+	CreatedAt time.Time  `json:"createdAt"`
+	UpdatedAt time.Time  `json:"updatedAt"`
+}
+
+// SetLANDevice replaces the editable fields. An omitted kind defaults to other.
+type SetLANDevice struct {
+	Name    string     `json:"name"`
+	Address string     `json:"address"`
+	Kind    DeviceKind `json:"kind,omitempty"`
+}
