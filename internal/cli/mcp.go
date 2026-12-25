@@ -155,6 +155,7 @@ var argDescriptions = map[string]string{
 	"pid":       "the process's PID, as the devices usage tool lists them",
 	"id":        "the alert's ID, as the alerts tool lists them",
 	"thread":    "the thread: its ID or the first 8 or more characters of it, as the threads tool lists them",
+	"runner":    "the model runner: its name (such as Ollama), systemd service unit, Docker container name, or port, as the inference tool lists them",
 	"path":      "a path on the device",
 	"text":      "the text of the note",
 	"login":     "a Tailscale login, such as alice@example.com",

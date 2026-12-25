@@ -1,7 +1,13 @@
 package cli_test
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -10,6 +16,8 @@ import (
 	"github.com/manasseh-fikadu/bield/internal/cli"
 	"github.com/manasseh-fikadu/bield/internal/inference"
 	"github.com/manasseh-fikadu/bield/internal/settings"
+	"github.com/manasseh-fikadu/bield/internal/ssh"
+	"github.com/manasseh-fikadu/bield/internal/ssh/sshtest"
 	"github.com/manasseh-fikadu/bield/internal/store"
 )
 
@@ -119,11 +127,163 @@ func TestRun_inference(t *testing.T) {
 func TestMCP_inference(t *testing.T) {
 	t.Parallel()
 	s := newInferenceHub(t, true)
-	if tools := toolNames(t, connectMCP(t, s, apitest.LaptopIP, "")); tools["inference"] == nil {
-		t.Fatalf("tools without --allow-changes missing inference")
+	if tools := toolNames(t, connectMCP(t, s, apitest.LaptopIP, "")); tools["inference"] == nil || tools["inference_start"] != nil || tools["inference_stop"] != nil {
+		t.Fatalf("tools without --allow-changes should have inference only (not start/stop)")
+	}
+	if tools := toolNames(t, connectMCP(t, s, apitest.LaptopIP, "", "--allow-changes")); tools["inference_start"] == nil || tools["inference_stop"] == nil {
+		t.Fatalf("tools with --allow-changes missing inference_start or inference_stop")
 	}
 	cs := connectMCP(t, s, apitest.LaptopIP, "")
 	if text, isErr := callTool(t, cs, "inference", map[string]any{"device": "bield"}); isErr || !strings.Contains(text, "llama3.2:3b") || strings.Contains(text, "qwen3:8b") {
 		t.Errorf("inference = %q, error %v", text, isErr)
 	}
+}
+
+type inferenceActionHub struct {
+	*apitest.Server
+	mu   sync.Mutex
+	cmds []string
+}
+
+func newInferenceActionHub(t *testing.T) *inferenceActionHub {
+	t.Helper()
+	storeInf, sshd := inference.NewStore(), sshtest.New()
+	t.Cleanup(sshd.Close)
+	dial := sshtest.Route(map[string]*sshtest.Server{"127.0.0.1": sshd})
+	h := &inferenceActionHub{Server: apitest.New(t, func(o *api.Options) {
+		o.Inference = storeInf
+		o.SSH = ssh.NewManager(ssh.Options{KeyDir: t.TempDir(), Store: o.Store, Tailnet: o.Snapshot, Dial: dial, DialLocal: dial})
+	})}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		h.Options.SSH.Run(ctx)
+	})
+	if _, _, err := h.Options.Settings.Update(t.Context(), func(st *settings.Settings) error {
+		st.Inference.Find = true
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	key, err := h.Options.SSH.Key()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sshd.Authorize(key.PublicKey())
+	sshd.Handle(func(x *sshtest.Exec) int {
+		h.mu.Lock()
+		h.cmds = append(h.cmds, x.Command)
+		h.mu.Unlock()
+		return 0
+	})
+	if _, err := h.Options.SSH.SetUp(t.Context(), "bield", "alice", 22, apitest.Alice); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	report := `{"v":1,"runners":[` +
+		`{"port":11434,"bind":"loopback","kind":"ollama","status":"up","unit":"ollama.service","unitUser":"alice","models":[{"id":"llama3.2:3b","state":"loaded","type":"text"}]},` +
+		`{"port":8080,"bind":"loopback","kind":"llama-server","status":"up","process":"llama-server","models":[]}` +
+		`],"leftOut":0}`
+	if err := h.Options.Inference.Report(store.HubID, []byte(report), now); err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+func (h *inferenceActionHub) ranStopStart(t *testing.T) {
+	t.Helper()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	joined := strings.Join(h.cmds, "\n")
+	if !strings.Contains(joined, "ollama.service") || !strings.Contains(joined, "alice") || !strings.Contains(joined, "stop") || !strings.Contains(joined, "start") {
+		t.Errorf("SSH commands = %q, want ollama.service with user alice stopped and started", joined)
+	}
+}
+
+func TestRun_inferenceStartStop(t *testing.T) {
+	t.Parallel()
+	off := newInferenceHub(t, false)
+	run(t, off, apitest.LaptopIP, "inference", "stop", "bield", "Ollama", "--yes").want(t, cli.ExitNotFound, "", "finding model runners is turned off")
+
+	h := newInferenceActionHub(t)
+
+	// stop requires --yes.
+	run(t, h.Server, apitest.LaptopIP, "inference", "stop", "bield", "Ollama").want(t, cli.ExitUsage, "", "--yes")
+
+	// Viewers cannot start or stop runners (and get 403 even though unit/port are secret).
+	run(t, h.Server, apitest.PhoneIP, "inference", "stop", "bield", "ollama.service", "--yes").want(t, cli.ExitDenied, "", "only admins")
+	run(t, h.Server, apitest.PhoneIP, "inference", "start", "bield", "ollama.service").want(t, cli.ExitDenied, "", "only admins")
+
+	// Unknown runner returns not found.
+	run(t, h.Server, apitest.LaptopIP, "inference", "stop", "bield", "no-such-runner", "--yes").want(t, cli.ExitNotFound, "", "no model runner")
+
+	// Stop by runner name (sends unit + unitUser back), then start by unit name with --json.
+	run(t, h.Server, apitest.LaptopIP, "inference", "stop", "bield", "Ollama", "--yes").want(t, 0, "Stopped Ollama (ollama.service) on bield", "")
+	r := run(t, h.Server, apitest.LaptopIP, "inference", "start", "bield", "ollama.service", "--json")
+	r.want(t, 0, `"action": "start"`, "")
+	r.want(t, 0, `"control": "service"`, "")
+	r.want(t, 0, `"name": "ollama.service"`, "")
+	h.ranStopStart(t)
+
+	// Stopping a runner that is neither a service nor a container is refused by the server.
+	run(t, h.Server, apitest.LaptopIP, "inference", "stop", "bield", "8080", "--yes").want(t, cli.ExitFailed, "", "isn't a systemd service or Docker container")
+}
+
+func TestRun_inferenceStartStop_containerPayloadAndAmbiguous(t *testing.T) {
+	t.Parallel()
+	var gotPath string
+	var gotBody api.InferenceAction
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/me":
+			_ = json.NewEncoder(w).Encode(api.Me{Role: api.RoleAdmin, Login: "alice@example.com"})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/snapshot":
+			_ = json.NewEncoder(w).Encode(api.Snapshot{Devices: []api.Device{{ID: "gpu", Name: "gpu"}}})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/inference":
+			_ = json.NewEncoder(w).Encode(api.InferenceList{
+				Find: true,
+				Runners: []api.InferenceRunner{
+					{Device: "gpu", DeviceName: "gpu", Name: "Ollama", Kind: "ollama", Status: "up", Port: 11434, Container: "ollama-gpu", Control: api.InferenceControlContainer},
+					{Device: "gpu", DeviceName: "gpu", Name: "Ollama 2", Kind: "ollama", Status: "up", Port: 11435, Container: "ollama-gpu"},
+				},
+			})
+		case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/devices/gpu/inference/"):
+			gotPath = r.URL.Path
+			_ = json.NewDecoder(r.Body).Decode(&gotBody)
+			_ = json.NewEncoder(w).Encode(api.InferenceActionResult{Runner: "Ollama", Control: api.InferenceControlContainer, Name: gotBody.Container})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	// Shared container name matches two runners and is refused cleanly.
+	var stdout, stderr bytes.Buffer
+	env := cli.Env{Stdout: &stdout, Stderr: &stderr, HTTP: srv.Client()}
+	if code := cli.Run(t.Context(), env, []string{"--url", srv.URL, "inference", "stop", "gpu", "ollama-gpu", "--yes"}); code != cli.ExitUsage || !strings.Contains(stderr.String(), "matches several") {
+		t.Fatalf("ambiguous match = %d stderr=%q, want %d mentioning matches several", code, stderr.String(), cli.ExitUsage)
+	}
+	// Exact runner name resolves uniquely and sends the container name back.
+	stdout.Reset()
+	stderr.Reset()
+	if code := cli.Run(t.Context(), env, []string{"--url", srv.URL, "inference", "stop", "gpu", "Ollama", "--yes"}); code != 0 || !strings.Contains(stdout.String(), "Stopped Ollama (ollama-gpu) on gpu") {
+		t.Fatalf("stop container = %d stdout=%q stderr=%q, want 0", code, stdout.String(), stderr.String())
+	}
+	if gotPath != "/api/devices/gpu/inference/11434/stop" || gotBody != (api.InferenceAction{Container: "ollama-gpu"}) {
+		t.Errorf("POST %s body=%+v, want /api/devices/gpu/inference/11434/stop {Container:ollama-gpu}", gotPath, gotBody)
+	}
+}
+
+func TestMCP_inferenceStartStop(t *testing.T) {
+	t.Parallel()
+	h := newInferenceActionHub(t)
+	cs := connectMCP(t, h.Server, apitest.LaptopIP, "", "--allow-changes")
+	if text, isErr := callTool(t, cs, "inference_stop", map[string]any{"device": "bield", "runner": "Ollama"}); isErr || !strings.Contains(text, `"action": "stop"`) || !strings.Contains(text, `"name": "ollama.service"`) {
+		t.Fatalf("inference_stop = %q, error %v", text, isErr)
+	}
+	if text, isErr := callTool(t, cs, "inference_start", map[string]any{"device": "bield", "runner": "11434"}); isErr || !strings.Contains(text, `"action": "start"`) {
+		t.Fatalf("inference_start = %q, error %v", text, isErr)
+	}
+	h.ranStopStart(t)
 }
